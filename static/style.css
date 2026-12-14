@@ -32,7 +32,7 @@
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-  font-size: 15px; line-height: 1.6; color: var(--text); background: var(--bg);
+  font-size: 15px; line-height: 1.7; color: var(--text); background: var(--bg);
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
 }
 
@@ -42,8 +42,8 @@ a:hover { color: var(--ink); }
 /* --- Navigation --- */
 nav {
   background: var(--surface); border-bottom: 1px solid var(--border);
-  padding: 0 2rem; display: flex; align-items: center; justify-content: space-between;
-  height: 60px; position: sticky; top: 0; z-index: 100;
+  padding: 0 2.25rem; display: flex; align-items: center; justify-content: space-between;
+  height: 64px; position: sticky; top: 0; z-index: 100;
   backdrop-filter: blur(12px); background: rgba(255,255,255,0.92);
 }
 .nav-brand {
@@ -63,7 +63,7 @@ nav {
 }
 
 /* --- Main Container --- */
-main { max-width: 860px; margin: 0 auto; padding: 2rem 1.5rem; }
+main { max-width: 900px; margin: 0 auto; padding: 2.75rem 1.5rem 4rem; }
 
 /* --- Buttons --- */
 .btn-primary, button.btn-primary, a.btn-primary {
@@ -101,7 +101,7 @@ main { max-width: 860px; margin: 0 auto; padding: 2rem 1.5rem; }
 /* --- Home Hero & Quick Add --- */
 .home-hero {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: 1rem 1.1rem; margin-bottom: 1rem;
+  padding: 1.4rem 1.5rem; margin-bottom: 1.5rem;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
@@ -110,7 +110,7 @@ main { max-width: 860px; margin: 0 auto; padding: 2rem 1.5rem; }
   display: flex; align-items: center; gap: 0.9rem 1.1rem; flex-wrap: wrap;
 }
 .home-hero h1 {
-  font-size: 1.2rem; line-height: 1.1; letter-spacing: -0.02em;
+  font-size: 1.35rem; line-height: 1.15; letter-spacing: -0.02em;
   color: var(--ink); font-weight: 700;
 }
 .home-stats { margin-top: 0; }
@@ -140,10 +140,10 @@ main { max-width: 860px; margin: 0 auto; padding: 2rem 1.5rem; }
 
 /* --- Search & Filter Bar --- */
 .search-bar {
-  display: flex; gap: 0.5rem; margin-bottom: 1.25rem; align-items: center;
+  display: flex; gap: 0.6rem; margin-bottom: 1.6rem; align-items: center;
 }
 .search-bar input[type="search"] {
-  flex: 1; padding: 0.55rem 0.85rem; border: 1px solid var(--border); border-radius: 8px;
+  flex: 1; padding: 0.65rem 0.95rem; border: 1px solid var(--border); border-radius: 8px;
   font-size: 0.9rem; background: var(--surface); transition: all var(--transition);
   font-family: inherit;
 }
@@ -169,12 +169,12 @@ table {
 }
 thead { background: var(--bg); }
 th {
-  padding: 0.7rem 1rem; text-align: left; font-size: 0.7rem; font-weight: 700;
+  padding: 0.85rem 1.25rem; text-align: left; font-size: 0.7rem; font-weight: 700;
   color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em;
   border-bottom: 1px solid var(--border);
 }
 td {
-  padding: 0.7rem 1rem; border-bottom: 1px solid var(--border-light);
+  padding: 0.95rem 1.25rem; border-bottom: 1px solid var(--border-light);
   font-size: 0.875rem; vertical-align: middle;
 }
 tbody tr { transition: background var(--transition); }
@@ -182,12 +182,12 @@ tbody tr:hover { background: #f8faff; }
 tbody tr:last-child td { border-bottom: none; }
 td a { font-weight: 600; color: var(--ink-light); }
 td a:hover { color: var(--ink); text-decoration: underline; }
-.meaning { color: var(--text-secondary); max-width: 240px; font-size: 0.84rem; line-height: 1.5; }
+.meaning { color: var(--text-secondary); max-width: 300px; font-size: 0.84rem; line-height: 1.65; }
 
 /* --- Pagination --- */
 .pagination {
   display: flex; align-items: center; justify-content: center;
-  gap: 0.75rem; margin-top: 1.25rem; padding: 0.75rem 0; flex-wrap: wrap;
+  gap: 0.75rem; margin-top: 1.75rem; padding: 1rem 0; flex-wrap: wrap;
 }
 .pagination-info { font-size: 0.8rem; color: var(--text-muted); font-weight: 500; }
 .pagination-actions { display: flex; gap: 0.35rem; }
@@ -211,17 +211,17 @@ td a:hover { color: var(--ink); text-decoration: underline; }
 
 /* --- Empty State --- */
 .empty-state {
-  text-align: center; padding: 4rem 1.5rem; color: var(--text-muted);
+  text-align: center; padding: 5rem 1.5rem; color: var(--text-muted);
   background: var(--surface); border-radius: var(--radius-lg); border: 1px dashed var(--border);
 }
 .empty-state a { font-weight: 600; }
 
 /* --- Detail Page --- */
-.detail-page { max-width: 700px; }
+.detail-page { max-width: 720px; }
 .detail-header {
   display: flex; justify-content: space-between; align-items: flex-start;
-  margin-bottom: 2rem; gap: 1rem; flex-wrap: wrap;
-  padding-bottom: 1.5rem; border-bottom: 1px solid var(--border-light);
+  margin-bottom: 2.25rem; gap: 1rem; flex-wrap: wrap;
+  padding-bottom: 2rem; border-bottom: 1px solid var(--border-light);
 }
 .detail-header h1 {
   font-size: 2.25rem; font-weight: 800; color: var(--ink);
@@ -235,16 +235,16 @@ td a:hover { color: var(--ink); text-decoration: underline; }
 }
 .context-translation-line { margin-top: 0.2rem; }
 .context-translation { color: var(--text); font-size: 0.9rem; line-height: 1.7; white-space: pre-wrap; }
-.detail-actions { display: flex; gap: 0.6rem; margin-top: 2rem; flex-wrap: wrap; }
+.detail-actions { display: flex; gap: 0.75rem; margin-top: 2.25rem; flex-wrap: wrap; }
 
 /* --- AI Card --- */
 .ai-card {
-  background: var(--surface); border-radius: var(--radius-lg); padding: 1.75rem;
+  background: var(--surface); border-radius: var(--radius-lg); padding: 2.25rem;
   box-shadow: var(--shadow); border: 1px solid var(--border-light);
 }
 .ai-header {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 0.75rem; margin-bottom: 1.5rem; padding-bottom: 1rem;
+  gap: 0.75rem; margin-bottom: 1.75rem; padding-bottom: 1.25rem;
   border-bottom: 1px solid var(--border-light); flex-wrap: wrap;
 }
 .ai-header-left { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
@@ -267,24 +267,24 @@ td a:hover { color: var(--ink); text-decoration: underline; }
 }
 .primary-meaning-en { font-size: 0.88rem; color: var(--text); line-height: 1.5; font-weight: 500; }
 
-.section { margin-bottom: 1.5rem; }
+.section { margin-bottom: 2rem; }
 .section:last-child { margin-bottom: 0; }
 .section h3 {
   font-size: 0.7rem; font-weight: 700; color: var(--text-muted);
-  text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.6rem;
+  text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.8rem;
   display: flex; align-items: center; gap: 0.5rem;
 }
 .section h3::after { content: ''; flex: 1; height: 1px; background: var(--border-light); }
 
 .definitions { list-style: none; }
 .definitions li {
-  padding: 0.4rem 0; border-bottom: 1px solid var(--border-light);
-  font-size: 0.9rem; line-height: 1.6;
+  padding: 0.55rem 0; border-bottom: 1px solid var(--border-light);
+  font-size: 0.9rem; line-height: 1.75;
 }
 .definitions li:last-child { border: none; }
 .note { color: var(--text-muted); font-size: 0.82rem; }
 
-.examples { display: flex; flex-direction: column; gap: 0.6rem; }
+.examples { display: flex; flex-direction: column; gap: 0.75rem; }
 .english-def {
   font-size: 0.92rem; line-height: 1.85; color: var(--text);
   background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
@@ -293,7 +293,7 @@ td a:hover { color: var(--ink); text-decoration: underline; }
 }
 .example {
   display: flex; gap: 0.75rem; align-items: flex-start;
-  background: var(--bg); padding: 0.85rem; border-radius: 8px;
+  background: var(--bg); padding: 1rem 1.1rem; border-radius: 8px;
   border-left: 3px solid var(--ink-lighter); transition: background var(--transition);
 }
 .example:hover { background: var(--ink-bg); }
@@ -360,7 +360,7 @@ td a:hover { color: var(--ink); text-decoration: underline; }
 
 /* --- Responsive --- */
 @media (max-width: 640px) {
-  main { padding: 1rem 0.85rem 1.5rem; }
+  main { padding: 1.25rem 0.85rem 2rem; }
   .stats { flex-wrap: wrap; gap: 0.4rem 0.6rem; line-height: 1.4; }
   .detail-header { flex-direction: column; margin-bottom: 1.25rem; padding-bottom: 1rem; }
   .detail-header h1 { font-size: 1.6rem; }
