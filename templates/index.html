@@ -1,90 +1,64 @@
 {{define "content"}}
-<div class="home-hero">
-  <div class="home-hero-copy">
-    <h1>{{if .CName}}{{.CName}}{{else}}单词库{{end}}</h1>
-    <div class="stats home-stats">
-      <span>共 <strong id="word-count">{{.Total}}</strong> 个词</span>
-    </div>
-  </div>
-  {{if not .IsStarredView}}
-  <div class="quick-add-panel">
-    <form class="quick-add-form" action="/words" method="post" hx-post="/words" hx-target="#quick-add-feedback" hx-swap="innerHTML">
-      <input type="hidden" name="c" value="{{.C}}">
-      <input id="quick-word" type="text" name="word" placeholder="输入单词，回车即可" autocomplete="off" autofocus required>
-      <button type="submit" class="btn-primary">添加</button>
-    </form>
-    <div id="quick-add-feedback"></div>
-  </div>
-  {{end}}
-</div>
+<section class="home-hero">
+  <div class="eyebrow" lang="en" aria-hidden="true">Vocabulary</div>
+  <h1>{{.CName}}</h1>
+  <p class="home-stats">{{template "icon" "library"}} 共 <strong id="word-count">{{.Total}}</strong> 个单词</p>
+</section>
 
-<div class="search-bar">
-  <input type="search" name="q" value="{{.Query}}"
-    placeholder="搜索单词或释义..."
-    hx-get="{{.BaseURL}}"
-    hx-trigger="keyup changed delay:300ms, search"
-    hx-target="#{{.TargetID}}"
-    hx-push-url="true"
-    hx-include="closest .search-bar">
-  <select name="sort"
-    hx-get="{{.BaseURL}}"
-    hx-trigger="change"
-    hx-target="#{{.TargetID}}"
-    hx-push-url="true"
-    hx-include="closest .search-bar">
-    <option value="rating" {{if eq .Sort "rating"}}selected{{end}}>按评级</option>
-    <option value="created" {{if eq .Sort "created"}}selected{{end}}>按时间</option>
-  </select>
-  <input type="hidden" name="c" value="{{.C}}">
+<div class="toolbar">
+  <form class="search-bar" role="search" action="/" method="get"
+    hx-get="/" hx-trigger="submit, input delay:250ms from:#search, change from:select"
+    hx-target="#word-list" hx-replace-url="true" hx-sync="this:replace">
+    <input type="hidden" name="c" value="{{.C}}">
+    <div class="search-field">
+      {{template "icon" "search"}}
+      <input type="search" id="search" name="q" value="{{.Query}}" aria-label="搜索英文词条或中文释义"
+        placeholder="搜索单词或中文释义" autocomplete="off" aria-keyshortcuts="/">
+      <kbd>/</kbd>
+    </div>
+    <label class="select-field">
+      {{template "icon" "filter"}}
+      <select name="level" aria-label="按 CEFR 等级筛选">
+        <option value="">全部等级</option>
+        {{range levels}}<option value="{{.}}" {{if eq $.Level .}}selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{template "icon" "down"}}
+    </label>
+    <label class="select-field">
+      {{template "icon" "sort"}}
+      <select name="sort" aria-label="排序方式">
+        <option value="rating" {{if eq .Sort "rating"}}selected{{end}}>按评级</option>
+        <option value="created" {{if eq .Sort "created"}}selected{{end}}>按时间</option>
+        <option value="alpha" {{if eq .Sort "alpha"}}selected{{end}}>按字母</option>
+      </select>
+      {{template "icon" "down"}}
+    </label>
+  </form>
+  {{if not .IsStarredView}}
+  <button type="button" id="add-word" class="btn-primary" aria-haspopup="dialog">{{template "icon" "plus"}}添加单词</button>
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form class="quick-add-form" action="/words" method="post" hx-post="/words" hx-target="#quick-add-feedback" hx-disabled-elt="find [type=submit]">
+      <div class="dialog-heading">
+        <h2 id="add-title">添加单词</h2>
+        <button type="button" class="icon-button" data-close aria-label="关闭">{{template "icon" "close"}}</button>
+      </div>
+      <p>收录到「{{.CName}}」</p>
+      <input type="hidden" name="c" value="{{.C}}">
+      <label for="quick-word">单词或短语</label>
+      <input id="quick-word" type="text" name="word" placeholder="输入英文单词或短语" autocomplete="off" autocapitalize="off" required autofocus>
+      <label for="context">原文语境（选填）</label>
+      <textarea id="context" rows="3" name="context" placeholder="粘贴原句，帮助理解单词在句中的含义"></textarea>
+      <div id="quick-add-feedback" aria-live="polite"></div>
+      <div class="dialog-actions">
+        <button type="button" data-close class="btn-secondary">取消</button>
+        <button type="submit" class="btn-primary">添加并查看释义</button>
+      </div>
+    </form>
+  </dialog>
+  {{end}}
 </div>
 
 <div id="word-list"{{if .IsStarredView}} data-star-view="1"{{end}}>
   {{template "word_list" .}}
 </div>
-
-<script>
-  // 在「不够熟练」视图里取消星标后，这一行应该立刻从列表消失
-  document.body.addEventListener('htmx:afterSwap', function (e) {
-    var btn = e.detail && e.detail.elt;
-    if (!btn || !btn.classList || !btn.classList.contains('btn-star')) return;
-    var list = document.getElementById('word-list');
-    if (!list || list.dataset.starView !== '1') return;
-    if (btn.classList.contains('on')) return;   // 仍是收藏状态，不动
-    var tr = btn.closest('tr');
-    if (tr) tr.remove();
-    var cnt = document.getElementById('word-count');
-    if (cnt) {
-      var n = parseInt(cnt.textContent, 10);
-      if (!isNaN(n)) cnt.textContent = Math.max(0, n - 1);
-    }
-  });
-</script>
-{{end}}
-
-{{define "word_list"}}
-{{template "word_list_rows" .}}
-{{if gt .TotalPages 1}}
-<div class="pagination">
-  <div class="pagination-info">第 {{.Page}} / {{.TotalPages}} 页</div>
-  <div class="pagination-actions">
-    {{if .HasPrev}}
-    <a class="pagination-link" href="{{.PrevURL}}" hx-get="{{.PrevURL}}" hx-target="#word-list" hx-push-url="true">上一页</a>
-    {{else}}
-    <span class="pagination-link disabled">上一页</span>
-    {{end}}
-    {{if .HasNext}}
-    <a class="pagination-link" href="{{.NextURL}}" hx-get="{{.NextURL}}" hx-target="#word-list" hx-push-url="true">下一页</a>
-    {{else}}
-    <span class="pagination-link disabled">下一页</span>
-    {{end}}
-  </div>
-  <form class="pagination-jump" hx-get="{{.BaseURL}}" hx-target="#{{.TargetID}}" hx-push-url="true">
-    <span>跳到</span>
-    <input type="number" name="page" min="1" max="{{.TotalPages}}" value="{{.Page}}">
-    <input type="hidden" name="q" value="{{.Query}}">
-    <input type="hidden" name="sort" value="{{.Sort}}">
-    <button type="submit" class="pagination-link">跳转</button>
-  </form>
-</div>
-{{end}}
 {{end}}

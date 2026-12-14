@@ -24,7 +24,7 @@ func ListCollections(db *sql.DB) ([]*Collection, error) {
 	rows, err := db.Query(`
 		SELECT c.id, c.name, COALESCE(c.kind,'normal'), c.created_at,
 		       CASE WHEN COALESCE(c.kind,'normal') = 'starred'
-		            THEN (SELECT COUNT(*) FROM words WHERE COALESCE(starred,0) = 1)
+		            THEN (SELECT COUNT(*) FROM words WHERE starred = 1)
 		            ELSE (SELECT COUNT(*) FROM words w WHERE w.collection_id = c.id)
 		       END AS cnt
 		FROM collections c
@@ -50,7 +50,7 @@ func GetCollection(db *sql.DB, id int64) (*Collection, error) {
 	err := db.QueryRow(`
 		SELECT c.id, c.name, COALESCE(c.kind,'normal'), c.created_at,
 		       CASE WHEN COALESCE(c.kind,'normal') = 'starred'
-		            THEN (SELECT COUNT(*) FROM words WHERE COALESCE(starred,0) = 1)
+		            THEN (SELECT COUNT(*) FROM words WHERE starred = 1)
 		            ELSE (SELECT COUNT(*) FROM words w WHERE w.collection_id = c.id)
 		       END
 		FROM collections c WHERE c.id = ?`, id).
@@ -68,11 +68,14 @@ type Scope struct {
 	IsStar bool
 }
 
-func ScopeForCollection(db *sql.DB, collectionID int64) Scope {
-	var kind string
-	if err := db.QueryRow(`SELECT COALESCE(kind,'normal') FROM collections WHERE id = ?`, collectionID).
-		Scan(&kind); err == nil && kind == KindStarred {
-		return Scope{Clause: "COALESCE(starred,0) = 1", IsStar: true}
+func (c *Collection) Scope(level string) Scope {
+	s := Scope{Clause: "collection_id = ?", Args: []any{c.ID}}
+	if c.Kind == KindStarred {
+		s = Scope{Clause: "starred = 1", IsStar: true}
 	}
-	return Scope{Clause: "collection_id = ?", Args: []any{collectionID}}
+	if level != "" {
+		s.Clause += " AND rating_cefr = ?"
+		s.Args = append(s.Args, level)
+	}
+	return s
 }

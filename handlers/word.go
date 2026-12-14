@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,13 +17,14 @@ import (
 const wordsPerPage = 15
 
 type wordListPageData struct {
+	Title         string
 	Words         []*models.Word
 	Query         string
 	Sort          string
-	BaseURL       string
-	TargetID      string
+	Level         string
+	FilteredTotal int
+	IsFragment    bool
 	Total         int
-	EmptyMsg      string
 	Page          int
 	TotalPages    int
 	HasPrev       bool
@@ -55,37 +57,31 @@ func collectionFromQuery(r *http.Request) int64 {
 	return 0
 }
 
-// currentCollection 解析当前词库；无效 id 回落到默认词库
-func (h *WordHandler) currentCollection(r *http.Request, fallback int64) (int64, string) {
-	id := collectionFromQuery(r)
-	if id == 0 {
-		id = fallback
+func selectedCollection(cols []*models.Collection, id int64) *models.Collection {
+	var fallback *models.Collection
+	for _, c := range cols {
+		if c.ID == id {
+			return c
+		}
+		if c.ID == models.DefaultViewCollectionID {
+			fallback = c
+		}
 	}
-	if c, err := getCollection(h.db, id); err == nil {
-		return c.ID, c.Name
-	}
-	c, err := getCollection(h.db, models.DefaultViewCollectionID)
-	if err != nil {
-		return id, ""
-	}
-	return c.ID, c.Name
+	return fallback
 }
 
-// navData 给模板的通用词库导航数据
-func (h *WordHandler) navData(cid int64, cname string) map[string]any {
-	cols, _ := listCollections(h.db)
-	return map[string]any{
-		"C":           cid,
-		"CName":       cname,
-		"Collections": cols,
-	}
-}
+var levels = []string{"A1", "A2", "B1", "B2", "C1", "C2"}
 
-func emptyMsgFor(s models.Scope) string {
-	if s.IsStar {
-		return "还没有标记「不够熟练」的单词。点开任意单词，点它名字旁边的 ☆ 就能收藏到这里。"
+func levelFromQuery(r *http.Request) string {
+	level := strings.ToUpper(r.URL.Query().Get("level"))
+	if slices.Contains(levels, level) {
+		return level
 	}
 	return ""
+}
+
+func (d wordListPageData) WordURL(id int64) string {
+	return listURL("/words/"+strconv.FormatInt(id, 10), d.C, d.Query, d.Sort, d.Level, d.Page)
 }
 
 func (h *WordHandler) collectionName(id int64) string {
@@ -103,16 +99,25 @@ func (h *WordHandler) dupMessage(word string, cid int64) string {
 }
 
 func (h *WordHandler) List(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	sort := sortFromQuery(r)
 	page := pageFromQuery(r)
-	cid, cname := h.currentCollection(r, models.DefaultViewCollectionID)
-	scope := scopeFor(h.db, cid)
-
-	filteredTotal, err := countWordsFiltered(h.db, scope, q)
-	if err != nil {
-		http.Error(w, "查询失败", http.StatusInternalServerError)
+	level := levelFromQuery(r)
+	cols, err := listCollections(h.db)
+	c := selectedCollection(cols, collectionFromQuery(r))
+	if err != nil || c == nil {
+		http.Error(w, "读取词库失败", http.StatusInternalServerError)
 		return
+	}
+	cid := c.ID
+	scope := c.Scope(level)
+	filteredTotal := c.WordCount
+	if q != "" || level != "" {
+		filteredTotal, err = countWordsFiltered(h.db, scope, q)
+		if err != nil {
+			http.Error(w, "查询失败", http.StatusInternalServerError)
+			return
+		}
 	}
 	totalPages := (filteredTotal + wordsPerPage - 1) / wordsPerPage
 	if totalPages == 0 {
@@ -126,35 +131,30 @@ func (h *WordHandler) List(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "查询失败", http.StatusInternalServerError)
 		return
 	}
-	total, err := countWordsFiltered(h.db, scope, "")
-	if err != nil {
-		http.Error(w, "统计失败", http.StatusInternalServerError)
-		return
-	}
-	cols, _ := listCollections(h.db)
-
 	data := wordListPageData{
+		Title:         c.Name,
 		Words:         words,
 		Query:         q,
 		Sort:          sort,
-		BaseURL:       "/",
-		TargetID:      "word-list",
-		Total:         total,
-		EmptyMsg:      emptyMsgFor(scope),
+		Level:         level,
+		FilteredTotal: filteredTotal,
+		IsFragment:    isHTMX(r) && r.Header.Get("HX-History-Restore-Request") != "true",
+		Total:         c.WordCount,
 		Page:          page,
 		TotalPages:    totalPages,
 		HasPrev:       page > 1,
 		HasNext:       page < totalPages,
-		PrevURL:       listURL("/", cid, q, sort, page-1),
-		NextURL:       listURL("/", cid, q, sort, page+1),
+		PrevURL:       listURL("/", cid, q, sort, level, page-1),
+		NextURL:       listURL("/", cid, q, sort, level, page+1),
 		C:             cid,
-		CName:         cname,
+		CName:         c.Name,
 		Collections:   cols,
 		IsStarredView: scope.IsStar,
 	}
 
-	if isHTMX(r) {
-		h.r.Fragment(w, "word_list", data, "templates/index.html")
+	w.Header().Add("Vary", "HX-Request, HX-History-Restore-Request")
+	if data.IsFragment {
+		h.r.Fragment(w, "word_list", data)
 		return
 	}
 	h.r.Page(w, "index", data)
@@ -172,12 +172,14 @@ func sortFromQuery(r *http.Request) string {
 	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("sort"))) {
 	case "created":
 		return "created"
+	case "alpha":
+		return "alpha"
 	default:
 		return "rating"
 	}
 }
 
-func listURL(path string, c int64, q, sort string, page int) string {
+func listURL(path string, c int64, q, sort, level string, page int) string {
 	values := url.Values{}
 	if c > 0 {
 		values.Set("c", strconv.FormatInt(c, 10))
@@ -185,7 +187,10 @@ func listURL(path string, c int64, q, sort string, page int) string {
 	if q != "" {
 		values.Set("q", q)
 	}
-	if sort != "" {
+	if level != "" {
+		values.Set("level", level)
+	}
+	if sort != "" && sort != "rating" {
 		values.Set("sort", sort)
 	}
 	if page > 1 {
@@ -221,7 +226,7 @@ func (h *WordHandler) Create(w http.ResponseWriter, r *http.Request) {
 		sourceURL = strings.TrimSpace(body.SourceURL)
 		sourceTitle = strings.TrimSpace(body.SourceTitle)
 		if body.CollectionID > 0 {
-			if _, err := getCollection(h.db, body.CollectionID); err == nil {
+			if c, err := getCollection(h.db, body.CollectionID); err == nil && c.Kind != models.KindStarred {
 				cid = body.CollectionID
 			}
 		}
@@ -232,7 +237,7 @@ func (h *WordHandler) Create(w http.ResponseWriter, r *http.Request) {
 		sourceTitle = strings.TrimSpace(r.FormValue("source_title"))
 		if v := strings.TrimSpace(r.FormValue("c")); v != "" {
 			if id, err := strconv.ParseInt(v, 10, 64); err == nil && id > 0 {
-				if _, err := getCollection(h.db, id); err == nil {
+				if c, err := getCollection(h.db, id); err == nil && c.Kind != models.KindStarred {
 					cid = id
 				}
 			}
@@ -326,6 +331,9 @@ func (h *WordHandler) Star(w http.ResponseWriter, r *http.Request) {
 	if cnt != nil {
 		starredCount = cnt.WordCount
 	}
+	if next == 0 {
+		w.Header().Set("HX-Trigger-After-Swap", "starRemoved")
+	}
 	h.r.Fragment(w, "star_result", map[string]any{
 		"Word":         wd,
 		"ShowCount":    true,
@@ -351,12 +359,32 @@ func (h *WordHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data := h.navData(word.CollectionID, "")
-	if c, err := getCollection(h.db, word.CollectionID); err == nil {
-		data["CName"] = c.Name
+	cols, err := listCollections(h.db)
+	cid := word.CollectionID
+	if collectionFromQuery(r) == models.StarredCollectionID {
+		cid = models.StarredCollectionID
 	}
-	data["Word"] = word
-	data["ShowContextTranslation"] = true
+	c := selectedCollection(cols, cid)
+	if err != nil || c == nil {
+		http.Error(w, "读取词库失败", http.StatusInternalServerError)
+		return
+	}
+	data := map[string]any{
+		"C": c.ID, "CName": c.Name, "Collections": cols,
+		"Word": word, "Title": word.Word,
+		"BackURL": listURL("/", c.ID, r.URL.Query().Get("q"), sortFromQuery(r), levelFromQuery(r), pageFromQuery(r)),
+	}
+	if source, err := url.Parse(strings.TrimSpace(word.SourceURL)); err == nil &&
+		source.Hostname() != "" && (source.Scheme == "http" || source.Scheme == "https") {
+		data["SourceLink"] = source.String()
+	}
+	// 完整的本地解释随页面一起返回，缺少翻译或评级时仍交给 GetAI 补全。
+	if word.AIReady() && word.RatingCEFR != "" {
+		if exp, err := parseAI(word); err == nil &&
+			(strings.TrimSpace(word.Context) == "" || !needsContextTranslation(exp.ContextTranslation, word.Context)) {
+			data["AI"] = exp
+		}
+	}
 	h.r.Page(w, "word_detail", data)
 }
 
@@ -390,7 +418,7 @@ func (h *WordHandler) CreateWithAI(w http.ResponseWriter, r *http.Request) {
 
 	cid := models.DefaultWriteCollectionID
 	if body.CollectionID > 0 {
-		if _, err := getCollection(h.db, body.CollectionID); err == nil {
+		if c, err := getCollection(h.db, body.CollectionID); err == nil && c.Kind != models.KindStarred {
 			cid = body.CollectionID
 		}
 	}
@@ -469,10 +497,11 @@ func (h *WordHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isHTMX(r) {
+		w.Header().Set("HX-Trigger", "wordDeleted")
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Redirect(w, r, listURL("/", cid, "", "", 1), http.StatusSeeOther)
+	http.Redirect(w, r, listURL("/", cid, "", "", "", 1), http.StatusSeeOther)
 }
 
 func (h *WordHandler) GetAI(w http.ResponseWriter, r *http.Request) {

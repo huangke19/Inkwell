@@ -65,7 +65,8 @@ func Gzip(next http.Handler) http.Handler {
 		w.Header().Add("Vary", "Accept-Encoding")
 
 		// 客户端不支持 gzip（或已是压缩态）就直接放行
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Header.Get("Range") != "" {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || r.Header.Get("Range") != "" ||
+			strings.HasSuffix(r.URL.Path, ".webp") {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -1,0 +1,36 @@
+{{define "word_list"}}
+{{if .IsFragment}}
+<strong id="word-count" hx-swap-oob="true">{{.Total}}</strong>
+{{range .Collections}}<span class="chip-count" id="chip-count-{{.ID}}" hx-swap-oob="true">{{.WordCount}}</span>{{end}}
+{{end}}
+{{if or .Query .Level}}
+<div class="results" role="status">找到 {{.FilteredTotal}} 个单词 <a href="/?c={{.C}}">清除筛选</a></div>
+{{end}}
+{{template "word_list_rows" .}}
+{{if gt .TotalPages 1}}
+<div class="pagination" hx-target="#word-list" hx-push-url="true" hx-swap="innerHTML show:.toolbar:top">
+  <div class="pagination-info">第 {{.Page}} / {{.TotalPages}} 页</div>
+  <div class="pagination-actions">
+    {{if .HasPrev}}
+    <a class="pagination-link" href="{{.PrevURL}}" hx-get="{{.PrevURL}}">上一页</a>
+    {{else}}
+    <span class="pagination-link disabled">上一页</span>
+    {{end}}
+    {{if .HasNext}}
+    <a class="pagination-link" href="{{.NextURL}}" hx-get="{{.NextURL}}">下一页</a>
+    {{else}}
+    <span class="pagination-link disabled">下一页</span>
+    {{end}}
+  </div>
+  <form class="pagination-jump" action="/" method="get" hx-get="/">
+    <span>跳到</span>
+    <input type="number" name="page" aria-label="页码" min="1" max="{{.TotalPages}}" value="{{.Page}}">
+    <input type="hidden" name="c" value="{{.C}}">
+    <input type="hidden" name="q" value="{{.Query}}">
+    <input type="hidden" name="level" value="{{.Level}}">
+    <input type="hidden" name="sort" value="{{.Sort}}">
+    <button type="submit" class="pagination-link">跳转</button>
+  </form>
+</div>
+{{end}}
+{{end}}

@@ -31,10 +31,6 @@ func listWords(db *sql.DB, s models.Scope, q, sort string, limit, offset int) ([
 
 func starWord(db *sql.DB, id int64, starred int) error { return models.StarWord(db, id, starred) }
 
-func scopeFor(db *sql.DB, collectionID int64) models.Scope {
-	return models.ScopeForCollection(db, collectionID)
-}
-
 func deleteWord(db *sql.DB, id int64) error {
 	return models.DeleteWord(db, id)
 }

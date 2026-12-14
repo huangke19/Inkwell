@@ -31,7 +31,7 @@ func (w *Word) AIReady() bool {
 	return w.AIMeaning != ""
 }
 
-const selectCols = `id,word,context,
+const selectCols = `id,word,COALESCE(context,''),
 	COALESCE(source_url,''),COALESCE(source_title,''),
 	COALESCE(ai_meaning,''),COALESCE(ai_examples,''),COALESCE(ai_scenarios,''),COALESCE(ai_memory_tip,''),COALESCE(ai_etymology,''),COALESCE(ai_collocations,''),
 	COALESCE(ai_generated_at,0),
@@ -117,6 +117,8 @@ const cefrOrder = `CASE rating_cefr WHEN 'A1' THEN 0 WHEN 'A2' THEN 1 WHEN 'B1' 
 
 func wordOrder(sort string) string {
 	switch sort {
+	case "alpha":
+		return "word ASC"
 	case "created":
 		return `created_at DESC, ` + ratingRecOrder + ` ASC, ` + freqOrder + ` ASC, ` + cefrOrder + ` ASC, word ASC`
 	default:
@@ -124,14 +126,28 @@ func wordOrder(sort string) string {
 	}
 }
 
-func ListWords(db *sql.DB, s Scope, q, sort string, limit, offset int) ([]*Word, error) {
-	order := wordOrder(sort)
+func wordFilter(s Scope, q string) (string, []any) {
 	where := s.Clause
 	args := append([]any{}, s.Args...)
 	if q != "" {
-		where += " AND word LIKE ?"
-		args = append(args, "%"+q+"%")
+		const meaningJSON = `CASE WHEN json_valid(ai_meaning) THEN ai_meaning ELSE '{}' END`
+		where += ` AND (
+			word LIKE ?
+			OR json_extract(` + meaningJSON + `, '$.primary_meaning') LIKE ?
+			OR EXISTS (
+				SELECT 1 FROM json_each(` + meaningJSON + `, '$.definitions') AS definition
+				WHERE CASE WHEN definition.type = 'object' THEN json_extract(definition.value, '$.zh') END LIKE ?
+			)
+		)`
+		pattern := "%" + q + "%"
+		args = append(args, pattern, pattern, pattern)
 	}
+	return where, args
+}
+
+func ListWords(db *sql.DB, s Scope, q, sort string, limit, offset int) ([]*Word, error) {
+	order := wordOrder(sort)
+	where, args := wordFilter(s, q)
 	args = append(args, limit, offset)
 
 	rows, err := db.Query(`SELECT `+selectCols+` FROM words WHERE `+where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, args...)
@@ -170,12 +186,7 @@ func UpdateWordRating(db *sql.DB, id int64, cefr, freq, rec string) error {
 
 func CountWordsFiltered(db *sql.DB, s Scope, q string) (int, error) {
 	var total int
-	where := s.Clause
-	args := append([]any{}, s.Args...)
-	if q != "" {
-		where += " AND word LIKE ?"
-		args = append(args, "%"+q+"%")
-	}
+	where, args := wordFilter(s, q)
 	err := db.QueryRow(`SELECT COUNT(*) FROM words WHERE `+where, args...).Scan(&total)
 	return total, err
 }

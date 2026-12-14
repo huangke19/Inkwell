@@ -6,3 +6,5 @@ ewords
 .DS_Store
 .inkwell.pid
 inkwell.log
+
+ewords.recovered.db*

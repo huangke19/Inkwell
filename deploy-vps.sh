@@ -67,6 +67,7 @@ tar czf "$TMP_ARCHIVE" \
   --exclude='.DS_Store' \
   --exclude='ewords.db' \
   --exclude='ewords.db-*' \
+  --exclude='ewords.recovered.db*' \
   --exclude='ewords.remote.db' \
   --exclude='ewords.remote.db-*' \
   --exclude='ewords.merged.db' \

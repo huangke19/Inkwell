@@ -7,7 +7,19 @@
   'use strict';
 
   var synth = window.speechSynthesis;
-  if (!synth) return;
+  var sequence = 0;
+  var activeButton;
+  function finish(failed) {
+    if (activeButton) activeButton.classList.remove('playing');
+    activeButton = null;
+    if (failed) document.dispatchEvent(new Event('speechUnavailable'));
+  }
+  if (!synth) {
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('.btn-speak')) finish(true);
+    });
+    return;
+  }
 
   // 优先顺序：在线高质量 > 系统里最自然的本地语音
   var PREFERRED = [
@@ -74,7 +86,7 @@
     return null;
   }
 
-  function utterWith(text, voice, allowFallback) {
+  function utterWith(text, voice, allowFallback, id) {
     var u = new SpeechSynthesisUtterance(text);
     if (voice) {
       u.voice = voice;
@@ -91,34 +103,43 @@
 
     var retried = false;
     var retry = function () {
-      if (started || retried || !allowFallback) return;
+      if (id !== sequence || started || retried) return;
       retried = true;
       var local = pickLocalVoice();
-      if (local && local !== voice) {
+      if (allowFallback && local && local !== voice) {
         synth.cancel();
-        utterWith(text, local, false);
+        utterWith(text, local, false, id);
+      } else {
+        finish(true);
       }
     };
-    u.onerror = function () { setTimeout(retry, 50); };
+    u.onend = function () { if (id === sequence && !retried) finish(false); };
+    u.onerror = function () {
+      if (id !== sequence || retried) return;
+      if (started) finish(true);
+      else setTimeout(retry, 50);
+    };
     synth.speak(u);
-    setTimeout(retry, 900);   // 联网语音无响应就直接换本地
+    setTimeout(retry, allowFallback ? 1200 : 4000);   // 联网语音无响应就直接换本地
   }
 
-  function utter(text) {
+  function speak(text, button) {
     if (!text) return;
+    var id = ++sequence;
     synth.cancel();
-    utterWith(text, pickVoice(), true);
-  }
-
-  // 语音列表是异步加载的：首屏 getVoices() 常常是空数组，
-  // 必须等 voiceschanged 再读，否则又会退回系统默认（中文）语音。
-  function speak(text, tries) {
-    tries = tries || 0;
-    if (!load() && tries < 15) {
-      setTimeout(function () { speak(text, tries + 1); }, 100);
-      return;
+    finish(false);
+    activeButton = button;
+    if (button) button.classList.add('playing');
+    // 等待异步语音列表。连续点击时，旧请求不能打断最新的发音。
+    function start(tries) {
+      if (id !== sequence) return;
+      if (!load() && tries < 15) {
+        setTimeout(function () { start(tries + 1); }, 100);
+        return;
+      }
+      utterWith(text, pickVoice(), true, id);
     }
-    utter(text);
+    start(0);
   }
 
   if (synth.addEventListener) {
@@ -136,6 +157,6 @@
     if (!btn) return;
     e.preventDefault();
     var text = btn.getAttribute('data-word') || btn.textContent.trim();
-    speak(text);
+    speak(text, btn);
   });
 })();

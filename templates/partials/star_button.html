@@ -1,10 +1,12 @@
 {{define "star_button"}}
-<button class="btn-star{{if eq .Starred 1}} on{{end}}" type="button"
+<button class="icon-button btn-star{{if eq .Starred 1}} on{{end}}" type="button"
   hx-post="/words/{{.ID}}/star"
   hx-target="this"
   hx-swap="outerHTML"
+  aria-label="将 {{.Word}} 标记为不够熟练"
+  aria-pressed="{{if eq .Starred 1}}true{{else}}false{{end}}"
   title="{{if eq .Starred 1}}已在「不够熟练」，点一下移除{{else}}加入「不够熟练」{{end}}">
-  {{if eq .Starred 1}}★{{else}}☆{{end}}
+  {{template "icon" "star"}}
 </button>
 {{end}}
 

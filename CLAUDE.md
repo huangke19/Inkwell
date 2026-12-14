@@ -22,7 +22,7 @@ go vet ./...
 
 监听端口目前固定为 `9090`（`config.go` 尚未读取 `PORT` 环境变量）。
 
-无测试文件，无需运行测试命令。
+运行测试：`go test ./...`。
 
 ## 架构概述
 
@@ -46,7 +46,7 @@ Inkwell 是英语单词收集与解释 Web 应用：**添加单词 → AI 生成
 
 **HTMX 双模式**：每个 handler 都检查 `isHTMX(r)`（检测 `HX-Request` header），同一路由对普通请求返回完整页面，对 HTMX 请求用 `Renderer.Fragment()` 只返回 partial。
 
-**模板系统**：`Page()` 和 `Fragment()` 都是每次请求时 `ParseFiles`（按需加载），不缓存，避免多页面 `{{define}}` 命名冲突。`Page()` 始终加载全部 partials 供内嵌 HTMX 调用使用。
+**模板系统**：启动时编译布局和共享片段，为每个页面克隆独立模板，避免 `{{define "content"}}` 命名冲突。更改 HTML 后需要重启服务。
 
 **AI 两级模型**：主调用默认 `openai/gpt-oss-20b`，JSON 解析失败时自动降级到 `openai/gpt-oss-120b` 重试；模型名可用 `GROQ_MODEL_PRIMARY` / `GROQ_MODEL_FALLBACK` 覆盖。上下文翻译优先用 fallback 模型（质量优先）。
 

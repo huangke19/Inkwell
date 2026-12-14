@@ -1,30 +1,33 @@
 {{define "word_list_rows"}}
 {{if .Words}}
-<table>
-  <thead>
-    <tr>
-      <th>单词</th>
-      <th class="col-star"></th>
-      <th>评级</th>
-      <th>核心释义</th>
-      <th></th>
+<table class="word-table" role="table" aria-label="词条列表">
+  <thead role="rowgroup">
+    <tr role="row">
+      <th scope="col" role="columnheader">单词</th>
+      <th scope="col" role="columnheader">核心释义</th>
+      <th scope="col" role="columnheader">等级</th>
+      <th scope="col" role="columnheader">词频</th>
+      <th scope="col" role="columnheader">推荐度</th>
+      <th scope="col" role="columnheader">操作</th>
     </tr>
   </thead>
-  <tbody>
+  <tbody role="rowgroup">
     {{range .Words}}
-    <tr id="word-row-{{.ID}}">
-      <td data-label="单词">
-        <a href="/words/{{.ID}}">{{.Word}}</a>
+    <tr id="word-row-{{.ID}}" role="row">
+      <td class="word-entry" role="cell">
+        <div><a lang="en" href="{{$.WordURL .ID}}">{{.Word}}</a>
+          <button class="icon-button btn-speak" type="button" data-word="{{.Word}}" aria-label="播放 {{.Word}} 的发音" title="播放发音">{{template "icon" "speaker"}}</button>
+        </div>
       </td>
-      <td class="col-star" data-label="收藏">{{template "star_button" .}}</td>
-      <td data-label="评级">{{if .RatingCEFR}}<span class="rating-badge rec-{{.RatingRec}}">{{.RatingCEFR}} · {{.RatingFreq}} · {{.RatingRec}}</span>{{else}}<span class="rating-pending">—</span>{{end}}</td>
-      <td class="meaning" data-label="核心释义">{{primaryMeaning .AIMeaning}}</td>
-      <td class="row-actions" data-label="操作">
-        <button class="btn-danger btn-sm"
-          hx-delete="/words/{{.ID}}"
-          hx-confirm="确认删除「{{.Word}}」？"
-          hx-target="#word-row-{{.ID}}"
-          hx-swap="outerHTML swap:300ms">删除</button>
+      <td class="meaning" role="cell">{{primaryMeaning .AIMeaning}}</td>
+      <td class="level" role="cell">{{with .RatingCEFR}}<span class="level-badge" data-level="{{.}}">{{.}}</span>{{else}}—{{end}}</td>
+      <td class="frequency" role="cell">{{with .RatingFreq}}<span class="signal" data-freq="{{.}}" aria-hidden="true"><i></i><i></i><i></i></span>{{.}}{{else}}—{{end}}</td>
+      <td class="recommendation" role="cell">{{with .RatingRec}}<span class="rating-badge rec-{{.}}">{{.}}</span>{{else}}—{{end}}</td>
+      <td class="row-actions" role="cell">
+        <div>{{template "star_button" .}}
+          <button class="icon-button btn-delete-row" type="button" aria-label="删除 {{.Word}}" title="删除单词"
+            hx-delete="/words/{{.ID}}" hx-confirm="确认删除「{{.Word}}」？" hx-swap="none">{{template "icon" "trash"}}</button>
+        </div>
       </td>
     </tr>
     {{end}}
@@ -32,10 +35,12 @@
 </table>
 {{else}}
 <div class="empty-state">
-  {{if .Query}}
-    没有找到「{{.Query}}」相关单词
+  {{if or .Query .Level}}
+    {{template "icon" "search"}}<h2>没有匹配的单词</h2>换个关键词或试试其他等级。
+  {{else if .IsStarredView}}
+    {{template "icon" "star"}}<h2>还没有星标单词</h2>点击单词旁的星标，就能在这里集中查看。
   {{else}}
-    {{if .EmptyMsg}}{{.EmptyMsg}}{{else}}还没有单词，直接在上方输入第一个词吧{{end}}
+    {{template "icon" "book"}}<h2>词库还是空的</h2>点击「添加单词」，收录第一个词吧。
   {{end}}
 </div>
 {{end}}

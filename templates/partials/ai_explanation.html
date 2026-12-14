@@ -1,37 +1,31 @@
 {{define "ai_explanation"}}
 <div class="ai-card">
-  {{if and .ShowContextTranslation .AI.ContextTranslation}}
+  {{if and .ShowContextTranslation .Word.Context .AI.ContextTranslation}}
   <p id="context-translation-slot" class="context-translation" hx-swap-oob="outerHTML">{{.AI.ContextTranslation}}</p>
   {{end}}
-  {{if .Word.RatingCEFR}}
-  <div class="rating-row">
-    <span class="rating-badge rec-{{.Word.RatingRec}}">{{.Word.RatingCEFR}} · {{.Word.RatingFreq}} · {{.Word.RatingRec}}</span>
-  </div>
-  {{end}}
-
   <div class="ai-header">
-    <div class="ai-header-left">
-      <span class="pos">{{.AI.PartOfSpeech}}</span>
-      <span class="primary-meaning-en">{{firstSentence .AI.EnglishDef}}</span>
+    <div>
+      <div class="pronunciation">
+        {{with .AI.PartOfSpeech}}<span class="pos">{{.}}</span>{{end}}
+        {{with .AI.Phonetic}}<span class="phonetic">{{.}}</span>{{end}}
+      </div>
+      {{with .AI.PrimaryMeaning}}<p class="primary-meaning">{{.}}</p>{{end}}
     </div>
-    <div class="ai-header-right">
-      {{if .AI.Phonetic}}
-      <span class="phonetic">{{.AI.Phonetic}}</span>
-      {{end}}
-      <button class="btn-speak" type="button" data-word="{{.Word.Word}}" title="播放发音">🔊</button>
-    </div>
+    {{if .Word.RatingCEFR}}
+    <span class="rating-badge rec-{{.Word.RatingRec}}">{{.Word.RatingCEFR}} · {{.Word.RatingFreq}} · {{.Word.RatingRec}}</span>
+    {{end}}
   </div>
 
   {{if .AI.EnglishDef}}
   <div class="section">
-    <h3>English Definition</h3>
-    <p class="english-def">{{.AI.EnglishDef}}</p>
+    <h2>英文释义</h2>
+    <p class="english-def" lang="en">{{.AI.EnglishDef}}</p>
   </div>
   {{end}}
 
   {{if .AI.Definitions}}
   <div class="section">
-    <h3>中文释义</h3>
+    <h2>中文释义</h2>
     <ul class="definitions">
       {{range .AI.Definitions}}
       <li>
@@ -45,14 +39,17 @@
 
   {{if .AI.Examples}}
   <div class="section">
-    <h3>例句（{{if gt (len .AI.Examples) 5}}5{{else}}{{len .AI.Examples}}{{end}} 条）</h3>
+    <div class="section-heading">
+      <h2>例句</h2>
+      <p class="practice-hint">点击英文例句练习中译英</p>
+    </div>
     <div class="examples">
       {{range $i, $e := .AI.Examples}}
       {{if lt $i 5}}
       <div class="example">
-        <span class="example-num">{{inc $i}}</span>
+        <span class="example-num" aria-hidden="true">{{inc $i}}</span>
         <div class="example-content">
-          <p class="example-en">{{$e.EN}}</p>
+          <button class="example-en" type="button" lang="en">{{$e.EN}}</button>
           <p class="example-zh">{{$e.ZH}}</p>
         </div>
       </div>
@@ -64,7 +61,7 @@
 
   {{if .AI.Scenarios}}
   <div class="section">
-    <h3>常见使用场景</h3>
+    <h2>常见使用场景</h2>
     <ul class="scenarios">
       {{range .AI.Scenarios}}
       <li>{{.}}</li>
@@ -75,14 +72,14 @@
 
   {{if .AI.Etymology}}
   <div class="section">
-    <h3>词根词源</h3>
+    <h2>词根词源</h2>
     <p class="etymology">{{.AI.Etymology}}</p>
   </div>
   {{end}}
 
   {{if .AI.Collocations}}
   <div class="section">
-    <h3>常见搭配</h3>
+    <h2>常见搭配</h2>
     <div class="collocations">
       {{range .AI.Collocations}}
       <div class="collocation">
@@ -97,7 +94,7 @@
 
   {{if .AI.MemoryTip}}
   <div class="section memory-tip">
-    <h3>记忆技巧</h3>
+    <h2>记忆技巧</h2>
     <p>{{.AI.MemoryTip}}</p>
   </div>
   {{end}}

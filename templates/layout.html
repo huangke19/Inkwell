@@ -3,27 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Inkwell</title>
-  <link rel="stylesheet" href="/static/style.css?v=10">
-  <script src="/static/htmx.min.js?v=1"></script>
-  <script src="/static/speak.js?v=3"></script>
-  <script src="/static/example-practice.js?v=3"></script>
+  <title>{{.Title}} · Inkwell</title>
+  <link rel="icon" href="/static/quill.svg?v=1">
+  <script>
+    try {
+      if (localStorage.getItem('inkwell-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="/static/style.css?v=16">
+  <script defer src="/static/htmx.min.js?v=1"></script>
+  <script defer src="/static/app.js?v=2"></script>
+  <script defer src="/static/speak.js?v=4"></script>
+  <script defer src="/static/example-practice.js?v=3"></script>
 </head>
-<body>
-  <nav>
-    <a href="/?c={{.C}}" class="nav-brand">🖋 Inkwell</a>
-    {{if .Collections}}
-    <div class="nav-collections">
-      {{range .Collections}}
-      <a class="chip{{if eq .ID $.C}} active{{end}}" href="/?c={{.ID}}">
-        {{.Name}}<span class="chip-count" id="chip-count-{{.ID}}">{{.WordCount}}</span>
-      </a>
-      {{end}}
+<body hx-history="false">
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a href="/" class="nav-brand"><img src="/static/quill.svg?v=1" alt="" width="38" height="38">Inkwell</a>
+      <nav class="nav-collections" aria-label="词库">
+        {{range .Collections}}
+        <a class="chip" href="/?c={{.ID}}"{{if eq .ID $.C}} aria-current="page"{{end}}>
+          {{if eq .Kind "starred"}}{{template "icon" "star"}}{{else if eq .ID 1}}{{template "icon" "book"}}{{else}}{{template "icon" "bookmark"}}{{end}}
+          <span>{{.Name}}</span><span class="chip-count" id="chip-count-{{.ID}}">{{.WordCount}}</span>
+        </a>
+        {{end}}
+      </nav>
+      <button type="button" class="theme-toggle icon-button" aria-label="深色模式" title="切换明暗主题">
+        {{template "icon" "moon"}}{{template "icon" "sun"}}
+      </button>
     </div>
-    {{end}}
-  </nav>
-  <main>
-    {{block "content" .}}{{end}}
-  </main>
+  </header>
+  <main>{{block "content" .}}{{end}}</main>
+  <div id="notice" role="status"></div>
 </body>
 </html>
+{{define "icon"}}<svg class="icon" aria-hidden="true"><use href="/static/icons.svg?v=1#{{.}}"></use></svg>{{end}}
