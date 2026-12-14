@@ -8,6 +8,7 @@ REMOTE_HOST="${INKWELL_REMOTE_HOST:-root@204.44.87.100}"
 REMOTE_DIR="${INKWELL_REMOTE_DIR:-/opt/inkwell}"
 REMOTE_SERVICE="${INKWELL_REMOTE_SERVICE:-inkwell}"
 REMOTE_URL="${INKWELL_REMOTE_URL:-http://204.44.87.100:9090}"
+REMOTE_BINARY="${INKWELL_REMOTE_BINARY:-inkwell}"
 
 SYNC_DB=0
 SKIP_BUILD=0
@@ -26,6 +27,7 @@ usage() {
   INKWELL_REMOTE_DIR      远端项目目录，默认 ${REMOTE_DIR}
   INKWELL_REMOTE_SERVICE  systemd 服务名，默认 ${REMOTE_SERVICE}
   INKWELL_REMOTE_URL      健康检查地址，默认 ${REMOTE_URL}
+  INKWELL_REMOTE_BINARY   远端可执行文件名，默认 ${REMOTE_BINARY}
 EOF
 }
 
@@ -60,7 +62,9 @@ cd "$ROOT_DIR"
 echo "==> 打包本地项目"
 tar czf "$TMP_ARCHIVE" \
   --exclude='.git' \
+  --exclude='.claude' \
   --exclude='.env' \
+  --exclude='.DS_Store' \
   --exclude='ewords.db' \
   --exclude='ewords.db-*' \
   --exclude='ewords.remote.db' \
@@ -69,6 +73,9 @@ tar czf "$TMP_ARCHIVE" \
   --exclude='*.log' \
   --exclude='.inkwell.pid' \
   --exclude='inkwell' \
+  --exclude='inkwell.bak.*' \
+  --exclude='inkwell_linux' \
+  --exclude='inkwell_linux.bak.*' \
   --exclude='inkwell_linux_new' \
   -C "$ROOT_DIR" .
 
@@ -89,6 +96,7 @@ set -euo pipefail
 
 REMOTE_DIR='${REMOTE_DIR}'
 REMOTE_SERVICE='${REMOTE_SERVICE}'
+REMOTE_BINARY='${REMOTE_BINARY}'
 SKIP_BUILD='${SKIP_BUILD}'
 SYNC_DB='${SYNC_DB}'
 
@@ -100,15 +108,25 @@ echo "==> 停止服务"
 systemctl stop "\$REMOTE_SERVICE"
 
 echo "==> 备份当前运行文件"
-if [[ -f inkwell_linux ]]; then
-  cp inkwell_linux "inkwell_linux.bak.\$timestamp"
+if [[ -f "\$REMOTE_BINARY" ]]; then
+  cp "\$REMOTE_BINARY" "\$REMOTE_BINARY.bak.\$timestamp"
 fi
 if [[ -f ewords.db ]]; then
-  cp ewords.db "ewords.db.bak.\$timestamp"
+  if command -v sqlite3 >/dev/null 2>&1; then
+    sqlite3 ewords.db ".backup 'ewords.db.bak.\$timestamp'"
+  else
+    cp ewords.db "ewords.db.bak.\$timestamp"
+  fi
 fi
 
 echo "==> 解压最新项目文件"
 tar xzf /tmp/inkwell-deploy.tgz -C "\$REMOTE_DIR"
+
+echo "==> 清理已下线的旧文件"
+rm -rf srs
+rm -f handlers/review.go handlers/collection.go models/review_log.go \
+  templates/review.html templates/mastered.html templates/unmastered.html templates/add.html \
+  templates/partials/ai_reading.html templates/partials/english_input.html templates/partials/review_result.html
 
 if [[ "\$SYNC_DB" == "1" ]]; then
   echo "==> 替换远端数据库"
@@ -116,9 +134,9 @@ if [[ "\$SYNC_DB" == "1" ]]; then
 fi
 
 if [[ "\$SKIP_BUILD" != "1" ]]; then
-  echo "==> 远端编译 inkwell_linux"
+  echo "==> 远端编译 \$REMOTE_BINARY"
   export PATH=/usr/local/go/bin:/snap/bin:\$PATH
-  go build -o inkwell_linux .
+  go build -o "\$REMOTE_BINARY" .
 fi
 
 echo "==> 启动服务"
