@@ -16,39 +16,100 @@ import (
 const wordsPerPage = 15
 
 type wordListPageData struct {
-	Words      []*models.Word
-	Query      string
-	Sort       string
-	BaseURL    string
-	TargetID   string
-	Total      int
-	Mastered   int
-	Due        int
-	Count      int
-	EmptyMsg   string
-	Page       int
-	TotalPages int
-	HasPrev    bool
-	HasNext    bool
-	PrevURL    string
-	NextURL    string
+	Words         []*models.Word
+	Query         string
+	Sort          string
+	BaseURL       string
+	TargetID      string
+	Total         int
+	EmptyMsg      string
+	Page          int
+	TotalPages    int
+	HasPrev       bool
+	HasNext       bool
+	PrevURL       string
+	NextURL       string
+	C             int64
+	CName         string
+	Collections   []*models.Collection
+	IsStarredView bool
 }
 
 type WordHandler struct {
-	db     *sql.DB
-	r      *Renderer
-	apiKey string
+	db *sql.DB
+	r  *Renderer
 }
 
-func NewWordHandler(db *sql.DB, r *Renderer, apiKey string) *WordHandler {
-	return &WordHandler{db: db, r: r, apiKey: apiKey}
+func NewWordHandler(db *sql.DB, r *Renderer) *WordHandler {
+	return &WordHandler{db: db, r: r}
+}
+
+// ---- 词库上下文 ----
+
+func collectionFromQuery(r *http.Request) int64 {
+	if v := strings.TrimSpace(r.URL.Query().Get("c")); v != "" {
+		if id, err := strconv.ParseInt(v, 10, 64); err == nil && id > 0 {
+			return id
+		}
+	}
+	return 0
+}
+
+// currentCollection 解析当前词库；无效 id 回落到默认词库
+func (h *WordHandler) currentCollection(r *http.Request, fallback int64) (int64, string) {
+	id := collectionFromQuery(r)
+	if id == 0 {
+		id = fallback
+	}
+	if c, err := getCollection(h.db, id); err == nil {
+		return c.ID, c.Name
+	}
+	c, err := getCollection(h.db, models.DefaultViewCollectionID)
+	if err != nil {
+		return id, ""
+	}
+	return c.ID, c.Name
+}
+
+// navData 给模板的通用词库导航数据
+func (h *WordHandler) navData(cid int64, cname string) map[string]any {
+	cols, _ := listCollections(h.db)
+	return map[string]any{
+		"C":           cid,
+		"CName":       cname,
+		"Collections": cols,
+	}
+}
+
+func emptyMsgFor(s models.Scope) string {
+	if s.IsStar {
+		return "还没有标记「不够熟练」的单词。点开任意单词，点它名字旁边的 ☆ 就能收藏到这里。"
+	}
+	return ""
+}
+
+func (h *WordHandler) collectionName(id int64) string {
+	if c, err := getCollection(h.db, id); err == nil {
+		return c.Name
+	}
+	return ""
+}
+
+func (h *WordHandler) dupMessage(word string, cid int64) string {
+	if name := h.collectionName(cid); name != "" {
+		return "「" + word + "」已在《" + name + "》中，同一个词只能属于一个词库"
+	}
+	return "单词已存在：" + word
 }
 
 func (h *WordHandler) List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	sort := sortFromQuery(r)
 	page := pageFromQuery(r)
-	filteredTotal, err := countWordsFiltered(h.db, q)
+	cid, cname := h.currentCollection(r, models.DefaultViewCollectionID)
+	scope := scopeFor(h.db, cid)
+
+	filteredTotal, err := countWordsFiltered(h.db, scope, q)
 	if err != nil {
 		http.Error(w, "查询失败", http.StatusInternalServerError)
 		return
@@ -60,33 +121,36 @@ func (h *WordHandler) List(w http.ResponseWriter, r *http.Request) {
 	if page > totalPages {
 		page = totalPages
 	}
-	words, err := listWords(h.db, q, sort, wordsPerPage, (page-1)*wordsPerPage)
+	words, err := listWords(h.db, scope, q, sort, wordsPerPage, (page-1)*wordsPerPage)
 	if err != nil {
 		http.Error(w, "查询失败", http.StatusInternalServerError)
 		return
 	}
-	total, mastered, due, err := wordStats(h.db)
+	total, err := countWordsFiltered(h.db, scope, "")
 	if err != nil {
 		http.Error(w, "统计失败", http.StatusInternalServerError)
 		return
 	}
+	cols, _ := listCollections(h.db)
 
 	data := wordListPageData{
-		Words:      words,
-		Query:      q,
-		Sort:       sort,
-		BaseURL:    "/",
-		TargetID:   "word-list",
-		Total:      total,
-		Mastered:   mastered,
-		Due:        due,
-		Count:      filteredTotal,
-		Page:       page,
-		TotalPages: totalPages,
-		HasPrev:    page > 1,
-		HasNext:    page < totalPages,
-		PrevURL:    listURL("/", q, sort, page-1),
-		NextURL:    listURL("/", q, sort, page+1),
+		Words:         words,
+		Query:         q,
+		Sort:          sort,
+		BaseURL:       "/",
+		TargetID:      "word-list",
+		Total:         total,
+		EmptyMsg:      emptyMsgFor(scope),
+		Page:          page,
+		TotalPages:    totalPages,
+		HasPrev:       page > 1,
+		HasNext:       page < totalPages,
+		PrevURL:       listURL("/", cid, q, sort, page-1),
+		NextURL:       listURL("/", cid, q, sort, page+1),
+		C:             cid,
+		CName:         cname,
+		Collections:   cols,
+		IsStarredView: scope.IsStar,
 	}
 
 	if isHTMX(r) {
@@ -113,8 +177,11 @@ func sortFromQuery(r *http.Request) string {
 	}
 }
 
-func listURL(path, q, sort string, page int) string {
+func listURL(path string, c int64, q, sort string, page int) string {
 	values := url.Values{}
+	if c > 0 {
+		values.Set("c", strconv.FormatInt(c, 10))
+	}
 	if q != "" {
 		values.Set("q", q)
 	}
@@ -130,20 +197,18 @@ func listURL(path, q, sort string, page int) string {
 	return path
 }
 
-func (h *WordHandler) AddForm(w http.ResponseWriter, r *http.Request) {
-	h.r.Page(w, "add", nil)
-}
-
 func (h *WordHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var word, context, sourceURL, sourceTitle string
+	cid := models.DefaultWriteCollectionID
 
 	if r.Header.Get("Content-Type") == "application/json" {
 		// 扩展 / API 调用
 		var body struct {
-			Word        string `json:"word"`
-			Context     string `json:"context"`
-			SourceURL   string `json:"sourceUrl"`
-			SourceTitle string `json:"sourceTitle"`
+			Word         string `json:"word"`
+			Context      string `json:"context"`
+			SourceURL    string `json:"sourceUrl"`
+			SourceTitle  string `json:"sourceTitle"`
+			CollectionID int64  `json:"collectionId"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			w.Header().Set("Content-Type", "application/json")
@@ -155,11 +220,23 @@ func (h *WordHandler) Create(w http.ResponseWriter, r *http.Request) {
 		context = strings.TrimSpace(body.Context)
 		sourceURL = strings.TrimSpace(body.SourceURL)
 		sourceTitle = strings.TrimSpace(body.SourceTitle)
+		if body.CollectionID > 0 {
+			if _, err := getCollection(h.db, body.CollectionID); err == nil {
+				cid = body.CollectionID
+			}
+		}
 	} else {
 		word = strings.TrimSpace(r.FormValue("word"))
 		context = strings.TrimSpace(r.FormValue("context"))
 		sourceURL = strings.TrimSpace(r.FormValue("source_url"))
 		sourceTitle = strings.TrimSpace(r.FormValue("source_title"))
+		if v := strings.TrimSpace(r.FormValue("c")); v != "" {
+			if id, err := strconv.ParseInt(v, 10, 64); err == nil && id > 0 {
+				if _, err := getCollection(h.db, id); err == nil {
+					cid = id
+				}
+			}
+		}
 	}
 
 	isJSON := r.Header.Get("Content-Type") == "application/json"
@@ -180,15 +257,18 @@ func (h *WordHandler) Create(w http.ResponseWriter, r *http.Request) {
 		if isJSON {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusConflict)
-			json.NewEncoder(w).Encode(map[string]any{"error": "already_exists", "word": word, "id": existing.ID})
+			json.NewEncoder(w).Encode(map[string]any{
+				"error": "already_exists", "word": word, "id": existing.ID,
+				"collectionId": existing.CollectionID, "collectionName": h.collectionName(existing.CollectionID),
+			})
 			return
 		}
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		h.r.Fragment(w, "form_error", map[string]any{"Error": "单词已存在：" + word})
+		h.r.Fragment(w, "form_error", map[string]any{"Error": h.dupMessage(word, existing.CollectionID)})
 		return
 	}
 
-	created, err := createWord(h.db, word, context, sourceURL, sourceTitle)
+	created, err := createWord(h.db, cid, word, context, sourceURL, sourceTitle)
 	if err != nil {
 		slog.Error("创建单词失败", "err", err)
 		if isJSON {
@@ -205,7 +285,7 @@ func (h *WordHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if isJSON {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(map[string]any{"id": created.ID, "word": created.Word})
+		json.NewEncoder(w).Encode(map[string]any{"id": created.ID, "word": created.Word, "collectionId": created.CollectionID})
 		return
 	}
 	if isHTMX(r) {
@@ -214,6 +294,44 @@ func (h *WordHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, "/words/"+strconv.FormatInt(created.ID, 10), http.StatusSeeOther)
+}
+
+// Star 切换「不够熟练」星标（HTMX，返回按钮本身）
+func (h *WordHandler) Star(w http.ResponseWriter, r *http.Request) {
+	id, err := idFromPath(r)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	wd, err := getWordByID(h.db, id)
+	if err == sql.ErrNoRows {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "查询失败", http.StatusInternalServerError)
+		return
+	}
+	next := 1
+	if wd.Starred == 1 {
+		next = 0
+	}
+	if err := starWord(h.db, id, next); err != nil {
+		http.Error(w, "操作失败", http.StatusInternalServerError)
+		return
+	}
+	wd.Starred = next
+	cnt, _ := getCollection(h.db, models.StarredCollectionID)
+	starredCount := 0
+	if cnt != nil {
+		starredCount = cnt.WordCount
+	}
+	h.r.Fragment(w, "star_result", map[string]any{
+		"Word":         wd,
+		"ShowCount":    true,
+		"StarredCount": starredCount,
+		"StarChipID":   models.StarredCollectionID,
+	})
 }
 
 func (h *WordHandler) Detail(w http.ResponseWriter, r *http.Request) {
@@ -233,7 +351,13 @@ func (h *WordHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.r.Page(w, "word_detail", map[string]any{"Word": word, "ShowContextTranslation": true})
+	data := h.navData(word.CollectionID, "")
+	if c, err := getCollection(h.db, word.CollectionID); err == nil {
+		data["CName"] = c.Name
+	}
+	data["Word"] = word
+	data["ShowContextTranslation"] = true
+	h.r.Page(w, "word_detail", data)
 }
 
 // CreateWithAI 处理 POST /api/words/with-ai，接收完整 AI 内容直接保存
@@ -254,6 +378,7 @@ func (h *WordHandler) CreateWithAI(w http.ResponseWriter, r *http.Request) {
 		Etymology      string        `json:"etymology"`
 		Collocations   []interface{} `json:"collocations"`
 		CEFRLevel      string        `json:"cefr_level"`
+		CollectionID   int64         `json:"collectionId"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -261,6 +386,13 @@ func (h *WordHandler) CreateWithAI(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": "请求格式错误"})
 		return
+	}
+
+	cid := models.DefaultWriteCollectionID
+	if body.CollectionID > 0 {
+		if _, err := getCollection(h.db, body.CollectionID); err == nil {
+			cid = body.CollectionID
+		}
 	}
 
 	word := strings.TrimSpace(body.Word)
@@ -275,7 +407,10 @@ func (h *WordHandler) CreateWithAI(w http.ResponseWriter, r *http.Request) {
 	if existing != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(map[string]any{"error": "already_exists", "word": word, "id": existing.ID})
+		json.NewEncoder(w).Encode(map[string]any{
+			"error": "already_exists", "word": word, "id": existing.ID,
+			"collectionId": existing.CollectionID, "collectionName": h.collectionName(existing.CollectionID),
+		})
 		return
 	}
 
@@ -294,11 +429,11 @@ func (h *WordHandler) CreateWithAI(w http.ResponseWriter, r *http.Request) {
 	// 评级
 	var cefr, freqVal, rec string
 	if body.CEFRLevel != "" {
-		r := freq.CEFRToRating(body.CEFRLevel)
-		cefr, freqVal, rec = r.CEFR, r.Freq, r.Rec
+		rt := freq.CEFRToRating(body.CEFRLevel)
+		cefr, freqVal, rec = rt.CEFR, rt.Freq, rt.Rec
 	}
 
-	created, err := createWordWithAI(h.db, word, strings.TrimSpace(body.Context),
+	created, err := createWordWithAI(h.db, cid, word, strings.TrimSpace(body.Context),
 		strings.TrimSpace(body.SourceURL), strings.TrimSpace(body.SourceTitle),
 		string(meaningJSON), string(examplesJSON), string(scenariosJSON),
 		body.MemoryTip, body.Etymology, string(collocationsJSON),
@@ -313,7 +448,7 @@ func (h *WordHandler) CreateWithAI(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]any{"id": created.ID, "word": created.Word})
+	json.NewEncoder(w).Encode(map[string]any{"id": created.ID, "word": created.Word, "collectionId": created.CollectionID})
 }
 
 func (h *WordHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -321,6 +456,11 @@ func (h *WordHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.NotFound(w, r)
 		return
+	}
+
+	cid := int64(0)
+	if wd, err := getWordByID(h.db, id); err == nil {
+		cid = wd.CollectionID
 	}
 
 	if err := deleteWord(h.db, id); err != nil {
@@ -332,119 +472,7 @@ func (h *WordHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
-}
-
-func (h *WordHandler) Unmastered(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	sort := sortFromQuery(r)
-	page := pageFromQuery(r)
-	count, err := countUnmasteredWordsFiltered(h.db, q)
-	if err != nil {
-		http.Error(w, "查询失败", http.StatusInternalServerError)
-		return
-	}
-	totalPages := (count + wordsPerPage - 1) / wordsPerPage
-	if totalPages == 0 {
-		totalPages = 1
-	}
-	if page > totalPages {
-		page = totalPages
-	}
-	words, err := listUnmastered(h.db, q, sort, wordsPerPage, (page-1)*wordsPerPage)
-	if err != nil {
-		http.Error(w, "查询失败", http.StatusInternalServerError)
-		return
-	}
-	due, _ := countDueWords(h.db)
-	data := map[string]any{
-		"Words":      words,
-		"Query":      q,
-		"Sort":       sort,
-		"BaseURL":    "/unmastered",
-		"TargetID":   "unmastered-list",
-		"Count":      count,
-		"Due":        due,
-		"EmptyMsg":   "太棒了，所有单词都已掌握！",
-		"Page":       page,
-		"TotalPages": totalPages,
-		"HasPrev":    page > 1,
-		"HasNext":    page < totalPages,
-		"PrevURL":    listURL("/unmastered", q, sort, page-1),
-		"NextURL":    listURL("/unmastered", q, sort, page+1),
-	}
-	if isHTMX(r) {
-		h.r.Fragment(w, "unmastered_list", data, "templates/unmastered.html")
-		return
-	}
-	h.r.Page(w, "unmastered", data)
-}
-
-func (h *WordHandler) Mastered(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	sort := sortFromQuery(r)
-	page := pageFromQuery(r)
-	count, err := countMasteredWordsFiltered(h.db, q)
-	if err != nil {
-		http.Error(w, "查询失败", http.StatusInternalServerError)
-		return
-	}
-	totalPages := (count + wordsPerPage - 1) / wordsPerPage
-	if totalPages == 0 {
-		totalPages = 1
-	}
-	if page > totalPages {
-		page = totalPages
-	}
-	words, err := listMastered(h.db, q, sort, wordsPerPage, (page-1)*wordsPerPage)
-	if err != nil {
-		http.Error(w, "查询失败", http.StatusInternalServerError)
-		return
-	}
-
-	data := map[string]any{
-		"Words":      words,
-		"Query":      q,
-		"Sort":       sort,
-		"BaseURL":    "/mastered",
-		"TargetID":   "mastered-list",
-		"Count":      count,
-		"Page":       page,
-		"TotalPages": totalPages,
-		"HasPrev":    page > 1,
-		"HasNext":    page < totalPages,
-		"PrevURL":    listURL("/mastered", q, sort, page-1),
-		"NextURL":    listURL("/mastered", q, sort, page+1),
-	}
-
-	if isHTMX(r) {
-		h.r.Fragment(w, "mastered_list", data, "templates/mastered.html")
-		return
-	}
-	h.r.Page(w, "mastered", data)
-}
-
-func (h *WordHandler) Master(w http.ResponseWriter, r *http.Request) {
-	id, err := idFromPath(r)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	if err := markMastered(h.db, id); err != nil {
-		http.Error(w, "操作失败", http.StatusInternalServerError)
-		return
-	}
-	// inline=1 时（单词列表行）只删除行，不跳转
-	if isHTMX(r) && r.URL.Query().Get("inline") == "1" {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	if isHTMX(r) {
-		w.Header().Set("HX-Redirect", "/mastered")
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, "/mastered", http.StatusSeeOther)
+	http.Redirect(w, r, listURL("/", cid, "", "", 1), http.StatusSeeOther)
 }
 
 func (h *WordHandler) GetAI(w http.ResponseWriter, r *http.Request) {
@@ -470,7 +498,7 @@ func (h *WordHandler) GetAI(w http.ResponseWriter, r *http.Request) {
 		word.AIMeaning = ""
 	}
 
-	exp, err := EnsureAI(h.db, h.apiKey, word)
+	exp, err := EnsureAI(h.db, word)
 	if err != nil {
 		slog.Error("AI 生成失败", "word", word.Word, "err", err)
 		h.r.Fragment(w, "ai_error", map[string]any{
@@ -481,18 +509,6 @@ func (h *WordHandler) GetAI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.r.Fragment(w, "ai_explanation", map[string]any{"Word": word, "AI": exp, "ShowContextTranslation": true})
-}
-
-// CORS 处理扩展发来的预检请求
-func CORS(w http.ResponseWriter, r *http.Request) {
-	setCORSHeaders(w)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func setCORSHeaders(w http.ResponseWriter) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
-	w.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 }
 
 func isHTMX(r *http.Request) bool {

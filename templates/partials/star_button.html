@@ -1,0 +1,14 @@
+{{define "star_button"}}
+<button class="btn-star{{if eq .Starred 1}} on{{end}}" type="button"
+  hx-post="/words/{{.ID}}/star"
+  hx-target="this"
+  hx-swap="outerHTML"
+  title="{{if eq .Starred 1}}已在「不够熟练」，点一下移除{{else}}加入「不够熟练」{{end}}">
+  {{if eq .Starred 1}}★{{else}}☆{{end}}
+</button>
+{{end}}
+
+{{define "star_result"}}
+{{template "star_button" .Word}}
+{{if .ShowCount}}<span id="chip-count-{{.StarChipID}}" class="chip-count" hx-swap-oob="true">{{.StarredCount}}</span>{{end}}
+{{end}}

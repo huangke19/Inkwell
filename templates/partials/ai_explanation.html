@@ -3,17 +3,6 @@
   {{if and .ShowContextTranslation .AI.ContextTranslation}}
   <p id="context-translation-slot" class="context-translation" hx-swap-oob="outerHTML">{{.AI.ContextTranslation}}</p>
   {{end}}
-  <script>
-    function speak(word) {
-      if (!window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(word);
-      u.lang = 'en-US';
-      u.rate = 0.9;
-      window.speechSynthesis.speak(u);
-    }
-  </script>
-
   {{if .Word.RatingCEFR}}
   <div class="rating-row">
     <span class="rating-badge rec-{{.Word.RatingRec}}">{{.Word.RatingCEFR}} · {{.Word.RatingFreq}} · {{.Word.RatingRec}}</span>
@@ -29,7 +18,7 @@
       {{if .AI.Phonetic}}
       <span class="phonetic">{{.AI.Phonetic}}</span>
       {{end}}
-      <button class="btn-speak" onclick="speak('{{.Word.Word}}')" title="播放发音">🔊</button>
+      <button class="btn-speak" type="button" data-word="{{.Word.Word}}" title="播放发音">🔊</button>
     </div>
   </div>
 

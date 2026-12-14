@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -57,28 +58,50 @@ const groqURL = "https://api.groq.com/openai/v1/chat/completions"
 
 var groqAPIKey string
 
-func InitProviders(groqKey, _ string) {
+// Groq 已下线 llama-3.1-8b-instant / llama-3.3-70b-versatile（2026），
+// 改用 gpt-oss 系列；模型名可用环境变量覆盖，方便下次模型变动时免改代码。
+var (
+	modelPrimary  = envOrDefault("GROQ_MODEL_PRIMARY", "openai/gpt-oss-20b")
+	modelFallback = envOrDefault("GROQ_MODEL_FALLBACK", "openai/gpt-oss-120b")
+)
+
+func envOrDefault(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func InitProviders(groqKey string) {
 	groqAPIKey = groqKey
 }
 
 func callGroq(messages []map[string]any, maxTokens int) (string, error) {
-	return callGroqWithModel("llama-3.1-8b-instant", messages, maxTokens)
+	return callGroqWithModel(modelPrimary, messages, maxTokens)
 }
 
 func callGroqFallback(messages []map[string]any, maxTokens int) (string, error) {
-	return callGroqWithModel("llama-3.3-70b-versatile", messages, maxTokens)
+	return callGroqWithModel(modelFallback, messages, maxTokens)
 }
 
 func callGroqWithModel(model string, messages []map[string]any, maxTokens int) (string, error) {
+	// gpt-oss 是推理模型，reasoning token 也计入 completion 预算，
+	// 原来的预算会被思考过程吃光导致 content 为空，这里统一放大。
+	if maxTokens < 2048 {
+		maxTokens = 2048
+	} else {
+		maxTokens *= 2
+	}
 	reqBody := map[string]any{
-		"model":       model,
-		"messages":    messages,
-		"temperature": 0,
-		"max_tokens":  maxTokens,
+		"model":                 model,
+		"messages":              messages,
+		"temperature":           0,
+		"reasoning_effort":      "low",
+		"max_completion_tokens": maxTokens,
 	}
 	bodyBytes, _ := json.Marshal(reqBody)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, groqURL, bytes.NewReader(bodyBytes))
@@ -120,7 +143,7 @@ func callGroqWithModel(model string, messages []map[string]any, maxTokens int) (
 	return r.Choices[0].Message.Content, nil
 }
 
-func fetchAIExplanation(_ string, word *models.Word) (*AIExplanation, error) {
+func fetchAIExplanation(word *models.Word) (*AIExplanation, error) {
 	form := freq.Normalize(word.Word)
 	userPrompt := fmt.Sprintf("单词：%s\n", word.Word)
 	if form.Changed {
@@ -183,8 +206,8 @@ func fetchAIExplanation(_ string, word *models.Word) (*AIExplanation, error) {
 
 	var exp AIExplanation
 	if err := json.Unmarshal([]byte(repairJSON(raw)), &exp); err != nil {
-		// 小模型解析失败，用 70b 重试一次
-		slog.Warn("小模型 JSON 解析失败，切换 70b 重试", "word", word.Word)
+		// 主模型解析失败，用更强的 fallback 模型重试一次
+		slog.Warn("主模型 JSON 解析失败，切换 fallback 模型重试", "word", word.Word)
 		raw, err = callGroqFallback(messages, 4096)
 		if err != nil {
 			return nil, err
@@ -211,7 +234,7 @@ func repairJSON(s string) string {
 }
 
 // EnsureAI 确保单词有 AI 解释（缓存命中直接返回，否则调用 API）
-func EnsureAI(db *sql.DB, apiKey string, w *models.Word) (*AIExplanation, error) {
+func EnsureAI(db *sql.DB, w *models.Word) (*AIExplanation, error) {
 	var exp *AIExplanation
 
 	if w.AIReady() {
@@ -222,7 +245,7 @@ func EnsureAI(db *sql.DB, apiKey string, w *models.Word) (*AIExplanation, error)
 		}
 	} else {
 		var err error
-		exp, err = fetchAIExplanation(apiKey, w)
+		exp, err = fetchAIExplanation(w)
 		if err != nil {
 			return nil, err
 		}
@@ -260,7 +283,7 @@ func EnsureAI(db *sql.DB, apiKey string, w *models.Word) (*AIExplanation, error)
 	}
 
 	if strings.TrimSpace(w.Context) != "" && needsContextTranslation(exp.ContextTranslation, w.Context) {
-		if translation, err := translateContext(apiKey, w.Word, w.Context); err == nil && translation != "" {
+		if translation, err := translateContext(w.Word, w.Context); err == nil && translation != "" {
 			exp.ContextTranslation = translation
 			if updatedMeaning, err := mergeContextTranslation(w.AIMeaning, translation); err == nil {
 				if err := models.UpdateWordAI(db, w.ID, updatedMeaning, w.AIExamples, w.AIScenarios, w.AIMemoryTip, w.AIEtymology, w.AICollocations); err == nil {
@@ -292,12 +315,6 @@ func EnsureAI(db *sql.DB, apiKey string, w *models.Word) (*AIExplanation, error)
 	return exp, nil
 }
 
-type JudgeResult struct {
-	Correct  bool   `json:"correct"`
-	TooVague bool   `json:"too_vague"`
-	Feedback string `json:"feedback"`
-}
-
 type aiMeaningPayload struct {
 	PrimaryMeaning     string       `json:"primary_meaning"`
 	PartOfSpeech       string       `json:"part_of_speech"`
@@ -326,16 +343,16 @@ func needsContextTranslation(translation, context string) bool {
 	return false
 }
 
-func translateContext(_ string, word, context string) (string, error) {
+func translateContext(word, context string) (string, error) {
 	prompt := fmt.Sprintf(`请将下面的英文句子完整翻译成自然、准确的中文，只返回译文，不要解释，不要摘要，不要省略任何信息。
 
 单词：%s
 句子：%s`, word, context)
 	messages := []map[string]any{{"role": "user", "content": prompt}}
-	// Use the more capable 70b model for translation quality
+	// 翻译用更强的 fallback 模型（质量优先）
 	raw, err := callGroqFallback(messages, 512)
 	if err != nil {
-		// Fall back to 8b if 70b fails
+		// fallback 模型失败时退回主模型
 		raw, err = callGroq(messages, 512)
 		if err != nil {
 			return "", err
@@ -361,39 +378,6 @@ func mergeContextTranslation(rawMeaning, translation string) (string, error) {
 		return "", err
 	}
 	return string(updated), nil
-}
-
-// JudgeEnglishExplanation 调用 AI 判断用户的英文解释是否正确
-func JudgeEnglishExplanation(_ string, word, explanation, englishDef string) (*JudgeResult, error) {
-	prompt := fmt.Sprintf(`你是英语词汇评测助手。请判断学习者对单词的英文解释是否正确。
-
-单词：%s
-参考释义：%s
-学习者的解释：%s
-
-请返回严格 JSON（不加代码块标记）：
-{
-  "correct": true或false,
-  "too_vague": true或false,
-  "feedback": "简短的中文反馈（1-2句）"
-}
-
-判断规则：
-- correct: 学习者抓住了核心含义即可，表达不必完美
-- too_vague: 解释少于5个单词、无实质内容、或完全跑题时为true
-- feedback: 鼓励性语气，指出正确点或欠缺之处`, word, englishDef, explanation)
-
-	messages := []map[string]any{{"role": "user", "content": prompt}}
-	raw, err := callGroq(messages, 256)
-	if err != nil {
-		return nil, err
-	}
-
-	var result JudgeResult
-	if err := json.Unmarshal([]byte(raw), &result); err != nil {
-		return nil, fmt.Errorf("解析判断结果失败: %w", err)
-	}
-	return &result, nil
 }
 
 func parseAI(w *models.Word) (*AIExplanation, error) {

@@ -14,7 +14,28 @@
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
+  max-width: min(420px, 90vw);
   transition: background 0.15s;
+}
+
+#inkwell-bubble .inkwell-msg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 长错误原因允许换行 */
+#inkwell-bubble.wrap {
+  align-items: flex-start;
+  white-space: normal;
+}
+
+#inkwell-bubble.wrap .inkwell-msg {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.4;
 }
 
 #inkwell-bubble:hover {

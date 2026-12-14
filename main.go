@@ -37,37 +37,32 @@ func main() {
 	}
 	defer database.Close()
 
-	handlers.InitProviders(cfg.GroqAPIKey, "")
+	handlers.InitProviders(cfg.GroqAPIKey)
 
 	renderer := handlers.NewRenderer()
-	wordHandler := handlers.NewWordHandler(database, renderer, cfg.GroqAPIKey)
-	reviewHandler := handlers.NewReviewHandler(database, renderer, cfg.GroqAPIKey)
+	wordHandler := handlers.NewWordHandler(database, renderer)
 
 	mux := http.NewServeMux()
 
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
 
 	mux.HandleFunc("GET /", wordHandler.List)
-	mux.HandleFunc("GET /unmastered", wordHandler.Unmastered)
-	mux.HandleFunc("GET /mastered", wordHandler.Mastered)
-	mux.HandleFunc("GET /words/add", wordHandler.AddForm)
+
+	// 已永久下线的页面（复习 / 生词库 / 已掌握 / 高级添加）显式 404，
+	// 否则会被 "GET /" 这个兜底路由当成首页渲染
+	for _, gone := range []string{"/unmastered", "/mastered", "/review", "/review/next", "/words/add"} {
+		mux.HandleFunc("GET "+gone, http.NotFound)
+	}
 	mux.HandleFunc("POST /words", wordHandler.Create)
 	mux.HandleFunc("POST /api/words/with-ai", wordHandler.CreateWithAI)
 	mux.HandleFunc("GET /words/{id}", wordHandler.Detail)
+	mux.HandleFunc("POST /words/{id}/star", wordHandler.Star)
 	mux.HandleFunc("DELETE /words/{id}", wordHandler.Delete)
-	mux.HandleFunc("POST /words/{id}/master", wordHandler.Master)
 	mux.HandleFunc("GET /words/{id}/ai", wordHandler.GetAI)
-
-	mux.HandleFunc("GET /review", reviewHandler.Start)
-	mux.HandleFunc("GET /review/next", reviewHandler.Next)
-	mux.HandleFunc("POST /review/{id}/forgot", reviewHandler.Forgot)
-	mux.HandleFunc("POST /review/{id}/confirm-forgot", reviewHandler.ConfirmForgot)
-	mux.HandleFunc("POST /review/{id}/remember", reviewHandler.Remember)
-	mux.HandleFunc("POST /review/{id}/explain", reviewHandler.Explain)
 
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
-		Handler:      corsMiddleware(mux),
+		Handler:      corsMiddleware(handlers.CacheControl(handlers.Gzip(mux))),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 45 * time.Second,
 	}

@@ -1,20 +1,21 @@
 {{define "content"}}
 <div class="home-hero">
   <div class="home-hero-copy">
-    <h1>单词库</h1>
+    <h1>{{if .CName}}{{.CName}}{{else}}单词库{{end}}</h1>
     <div class="stats home-stats">
-      <span>共 <strong>{{.Total}}</strong> 个词</span>
-      <span>已掌握 <strong>{{.Mastered}}</strong></span>
-      {{if gt .Due 0}}<span class="badge-due">🔔 待复习 {{.Due}}</span>{{end}}
+      <span>共 <strong id="word-count">{{.Total}}</strong> 个词</span>
     </div>
   </div>
+  {{if not .IsStarredView}}
   <div class="quick-add-panel">
     <form class="quick-add-form" action="/words" method="post" hx-post="/words" hx-target="#quick-add-feedback" hx-swap="innerHTML">
+      <input type="hidden" name="c" value="{{.C}}">
       <input id="quick-word" type="text" name="word" placeholder="输入单词，回车即可" autocomplete="off" autofocus required>
       <button type="submit" class="btn-primary">添加</button>
     </form>
     <div id="quick-add-feedback"></div>
   </div>
+  {{end}}
 </div>
 
 <div class="search-bar">
@@ -34,11 +35,30 @@
     <option value="rating" {{if eq .Sort "rating"}}selected{{end}}>按评级</option>
     <option value="created" {{if eq .Sort "created"}}selected{{end}}>按时间</option>
   </select>
+  <input type="hidden" name="c" value="{{.C}}">
 </div>
 
-<div id="word-list">
+<div id="word-list"{{if .IsStarredView}} data-star-view="1"{{end}}>
   {{template "word_list" .}}
 </div>
+
+<script>
+  // 在「不够熟练」视图里取消星标后，这一行应该立刻从列表消失
+  document.body.addEventListener('htmx:afterSwap', function (e) {
+    var btn = e.detail && e.detail.elt;
+    if (!btn || !btn.classList || !btn.classList.contains('btn-star')) return;
+    var list = document.getElementById('word-list');
+    if (!list || list.dataset.starView !== '1') return;
+    if (btn.classList.contains('on')) return;   // 仍是收藏状态，不动
+    var tr = btn.closest('tr');
+    if (tr) tr.remove();
+    var cnt = document.getElementById('word-count');
+    if (cnt) {
+      var n = parseInt(cnt.textContent, 10);
+      if (!isNaN(n)) cnt.textContent = Math.max(0, n - 1);
+    }
+  });
+</script>
 {{end}}
 
 {{define "word_list"}}

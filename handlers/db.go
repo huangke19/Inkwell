@@ -9,12 +9,12 @@ import (
 	"inkwell/models"
 )
 
-func createWord(db *sql.DB, word, context, sourceURL, sourceTitle string) (*models.Word, error) {
-	return models.CreateWord(db, word, context, sourceURL, sourceTitle)
+func createWord(db *sql.DB, collectionID int64, word, context, sourceURL, sourceTitle string) (*models.Word, error) {
+	return models.CreateWord(db, collectionID, word, context, sourceURL, sourceTitle)
 }
 
-func createWordWithAI(db *sql.DB, word, context, sourceURL, sourceTitle, meaning, examples, scenarios, memoryTip, etymology, collocations, cefr, freq, rec string) (*models.Word, error) {
-	return models.CreateWordWithAI(db, word, context, sourceURL, sourceTitle, meaning, examples, scenarios, memoryTip, etymology, collocations, cefr, freq, rec)
+func createWordWithAI(db *sql.DB, collectionID int64, word, context, sourceURL, sourceTitle, meaning, examples, scenarios, memoryTip, etymology, collocations, cefr, freq, rec string) (*models.Word, error) {
+	return models.CreateWordWithAI(db, collectionID, word, context, sourceURL, sourceTitle, meaning, examples, scenarios, memoryTip, etymology, collocations, cefr, freq, rec)
 }
 
 func getWordByID(db *sql.DB, id int64) (*models.Word, error) {
@@ -25,63 +25,29 @@ func getWordByText(db *sql.DB, word string) (*models.Word, error) {
 	return models.GetWordByText(db, word)
 }
 
-func listWords(db *sql.DB, q, sort string, limit, offset int) ([]*models.Word, error) {
-	return models.ListWords(db, q, sort, limit, offset)
+func listWords(db *sql.DB, s models.Scope, q, sort string, limit, offset int) ([]*models.Word, error) {
+	return models.ListWords(db, s, q, sort, limit, offset)
+}
+
+func starWord(db *sql.DB, id int64, starred int) error { return models.StarWord(db, id, starred) }
+
+func scopeFor(db *sql.DB, collectionID int64) models.Scope {
+	return models.ScopeForCollection(db, collectionID)
 }
 
 func deleteWord(db *sql.DB, id int64) error {
 	return models.DeleteWord(db, id)
 }
 
-func nextDueWord(db *sql.DB) (*models.Word, error) {
-	return models.NextDueWord(db)
+func countWordsFiltered(db *sql.DB, s models.Scope, q string) (int, error) {
+	return models.CountWordsFiltered(db, s, q)
 }
 
-func countDueWords(db *sql.DB) (int, error) {
-	return models.CountDueWords(db)
+// 词库
+func listCollections(db *sql.DB) ([]*models.Collection, error) {
+	return models.ListCollections(db)
 }
 
-func listUnmastered(db *sql.DB, q, sort string, limit, offset int) ([]*models.Word, error) {
-	return models.ListUnmastered(db, q, sort, limit, offset)
-}
-
-func listMastered(db *sql.DB, q, sort string, limit, offset int) ([]*models.Word, error) {
-	return models.ListMastered(db, q, sort, limit, offset)
-}
-
-func countUnmasteredWordsFiltered(db *sql.DB, q string) (int, error) {
-	return models.CountUnmasteredWordsFiltered(db, q)
-}
-
-func countMasteredWordsFiltered(db *sql.DB, q string) (int, error) {
-	return models.CountMasteredWordsFiltered(db, q)
-}
-
-func markMastered(db *sql.DB, id int64) error {
-	return models.MarkMastered(db, id)
-}
-
-func wordStats(db *sql.DB) (total, mastered, due int, err error) {
-	total, mastered, err = models.CountWords(db)
-	if err != nil {
-		return
-	}
-	due, err = models.CountDueWords(db)
-	return
-}
-
-func countWordsFiltered(db *sql.DB, q string) (int, error) {
-	return models.CountWordsFiltered(db, q)
-}
-
-func updateWordRating(db *sql.DB, id int64, cefr, freq, rec string) error {
-	return models.UpdateWordRating(db, id, cefr, freq, rec)
-}
-
-func updateWordSRS(db *sql.DB, id int64, interval int, nextAt int64, reps int) error {
-	return models.UpdateWordSRS(db, id, interval, nextAt, reps)
-}
-
-func createReviewLog(db *sql.DB, wordID int64, result, answer string, before, after int) error {
-	return models.CreateReviewLog(db, wordID, result, answer, before, after)
+func getCollection(db *sql.DB, id int64) (*models.Collection, error) {
+	return models.GetCollection(db, id)
 }

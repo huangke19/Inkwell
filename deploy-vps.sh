@@ -4,10 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 TMP_ARCHIVE="/tmp/inkwell-deploy-$$.tgz"
 
-REMOTE_HOST="${INKWELL_REMOTE_HOST:-root@207.246.106.137}"
+REMOTE_HOST="${INKWELL_REMOTE_HOST:-root@204.44.87.100}"
 REMOTE_DIR="${INKWELL_REMOTE_DIR:-/opt/inkwell}"
 REMOTE_SERVICE="${INKWELL_REMOTE_SERVICE:-inkwell}"
-REMOTE_URL="${INKWELL_REMOTE_URL:-http://207.246.106.137:9090}"
+REMOTE_URL="${INKWELL_REMOTE_URL:-http://204.44.87.100:9090}"
 
 SYNC_DB=0
 SKIP_BUILD=0
@@ -117,7 +117,7 @@ fi
 
 if [[ "\$SKIP_BUILD" != "1" ]]; then
   echo "==> 远端编译 inkwell_linux"
-  export PATH=/snap/bin:\$PATH
+  export PATH=/usr/local/go/bin:/snap/bin:\$PATH
   go build -o inkwell_linux .
 fi
 

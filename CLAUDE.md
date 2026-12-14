@@ -18,13 +18,15 @@ go vet ./...
 环境变量：
 - `GROQ_API_KEY`（必填）— Groq API 密钥
 - `DB_PATH`（可选）— SQLite 文件路径，默认 `ewords.db`
-- `PORT`（可选）— 监听端口，默认 `9090`
+- `GROQ_MODEL_PRIMARY` / `GROQ_MODEL_FALLBACK`（可选）— 覆盖默认 AI 模型
+
+监听端口目前固定为 `9090`（`config.go` 尚未读取 `PORT` 环境变量）。
 
 无测试文件，无需运行测试命令。
 
 ## 架构概述
 
-Inkwell 是英语单词记忆 Web 应用：**添加单词 → AI 生成解释 → SRS 间隔复习**。
+Inkwell 是英语单词收集与解释 Web 应用：**添加单词 → AI 生成解释 → 按词库/星标浏览**。复习（SRS）功能已永久下线；数据库中的 `review_logs` 表和 SRS 相关列仅作为历史数据保留，不再写入。
 
 技术栈：Go 标准库 HTTP + SQLite（`go-sqlite3`）+ HTMX（前端无构建步骤）。
 
@@ -35,7 +37,6 @@ Inkwell 是英语单词记忆 Web 应用：**添加单词 → AI 生成解释 �
 | `config` | 从环境变量加载配置 |
 | `db` | 打开 SQLite，embed 执行全部迁移 SQL |
 | `models` | 所有 SQL 操作函数（无 ORM） |
-| `srs` | 纯函数：计算下次复习时间 |
 | `freq` | embed 词频 CSV，查词的 CEFR/频率/推荐度 |
 | `handlers` | HTTP 处理器 |
 
@@ -47,9 +48,7 @@ Inkwell 是英语单词记忆 Web 应用：**添加单词 → AI 生成解释 �
 
 **模板系统**：`Page()` 和 `Fragment()` 都是每次请求时 `ParseFiles`（按需加载），不缓存，避免多页面 `{{define}}` 命名冲突。`Page()` 始终加载全部 partials 供内嵌 HTMX 调用使用。
 
-**AI 两级模型**：主调用用 `llama-3.1-8b-instant`（快），JSON 解析失败时自动降级到 `llama-3.3-70b-versatile` 重试。上下文翻译始终用 70b（质量优先）。
-
-**"已掌握"阈值**：`interval_days >= 30`，由 `MarkMastered()` 直接写入固定值，SRS 倍增上限也是 30 天。
+**AI 两级模型**：主调用默认 `openai/gpt-oss-20b`，JSON 解析失败时自动降级到 `openai/gpt-oss-120b` 重试；模型名可用 `GROQ_MODEL_PRIMARY` / `GROQ_MODEL_FALLBACK` 覆盖。上下文翻译优先用 fallback 模型（质量优先）。
 
 **数据库迁移**：SQLite 不支持 `ADD COLUMN IF NOT EXISTS`，`db.applyMigration()` 通过捕获 `"duplicate column name"` 错误来实现幂等迁移。新增字段需创建新迁移文件并在 `db/db.go` 的 slice 中追加。
 
@@ -57,17 +56,8 @@ Inkwell 是英语单词记忆 Web 应用：**添加单词 → AI 生成解释 �
 
 **词频评级优先级**：`EnsureAI()` 中先查本地 `freq` 词表（原形和原词），命中则用本地数据，未命中才用 AI 返回的 CEFR 等级生成评级。
 
-### 复习流程
-
-```
-GET /review          → 展示第一个到期单词
-  用户点「不记得」  → POST /review/{id}/forgot（加载 AI 解释）
-                     → POST /review/{id}/confirm-forgot（标记 incorrect，更新 SRS）
-  用户点「记得」    → POST /review/{id}/remember（展示英文输入框）
-                     → POST /review/{id}/explain（AI 判断英文解释 → 标记 correct/incorrect）
-GET /review/next     → HTMX 加载下一道题
-```
+**词库**：内置 1=NGSL 1.2 核心词表（默认浏览）、2=我的词库（默认写入）、3=不够熟练（`kind='starred'` 的星标视图，不是独立存储桶）。`words.word` 全局唯一（COLLATE NOCASE），同一个词只能属于一个词库。
 
 ### 数据库
 
-单文件 SQLite，WAL 模式，`MaxOpenConns=1`。AI 字段拆存为三列 JSON 字符串（`ai_meaning`、`ai_examples`、`ai_scenarios`）+ 一列纯文本（`ai_memory_tip`），解析在 `handlers/ai.go` 的 `parseAI()` 中进行。
+单文件 SQLite，WAL 模式，`MaxOpenConns=1`。AI 字段拆存为多处 JSON 字符串（`ai_meaning`、`ai_examples`、`ai_scenarios`、`ai_collocations`）+ 纯文本（`ai_memory_tip`、`ai_etymology`），解析在 `handlers/ai.go` 的 `parseAI()` 中进行。复习相关表和字段仅作为历史数据保留，不再写入。

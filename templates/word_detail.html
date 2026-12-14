@@ -2,7 +2,7 @@
 <div class="detail-page">
   <div class="detail-header">
     <div>
-      <h1>{{.Word.Word}}</h1>
+      <h1 class="detail-title">{{.Word.Word}}{{template "star_button" .Word}}</h1>
       {{with wordForm .Word.Word}}
       {{if .Changed}}
       <p class="word-form">原形：{{.Base}}{{if .Kind}}（{{.Kind}}）{{end}}</p>
@@ -12,10 +12,6 @@
       <p class="context-quote">{{.Word.Context}}</p>
       <p id="context-translation-slot" class="context-translation-line"></p>
       {{end}}
-    </div>
-    <div class="detail-meta">
-      <span>间隔 {{.Word.IntervalDays}} 天</span>
-      <span>{{reviewTime .Word.NextReviewAt}}</span>
     </div>
   </div>
 
@@ -27,13 +23,6 @@
   </div>
 
   <div class="detail-actions">
-    {{if lt .Word.IntervalDays 30}}
-    <button class="btn-mastered"
-      hx-post="/words/{{.Word.ID}}/master"
-      hx-confirm="将「{{.Word.Word}}」直接标记为已掌握？">✓ 标记已掌握</button>
-    {{else}}
-    <span class="mastered-badge">✓ 已掌握</span>
-    {{end}}
     <button class="btn-secondary"
       hx-get="/words/{{.Word.ID}}/ai?refresh=1"
       hx-target="#ai-section"
